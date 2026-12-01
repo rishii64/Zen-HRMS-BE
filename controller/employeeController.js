@@ -1383,7 +1383,7 @@ const EmployeeController = {
         tabsString = enabled_tabs;
       }
 
-      await user.update({ enabled_tabs: tabsString });
+      await user.update({ enabled_tabs: tabsString, tabs_enabled: false });
 
       try {
         const emp = await Employee.findOne({
@@ -1393,7 +1393,7 @@ const EmployeeController = {
           )
         });
         if (emp) {
-          await emp.update({ enabled_tabs: tabsString });
+          await emp.update({ enabled_tabs: tabsString, tabs_enabled: false });
         }
       } catch (err) {
         console.error("Failed to sync enabled_tabs to employees table:", err.message);
@@ -1402,7 +1402,8 @@ const EmployeeController = {
       return res.json({
         success: true,
         message: "Employee tabs updated successfully",
-        enabled_tabs: user.enabled_tabs
+        enabled_tabs: user.enabled_tabs,
+        tabs_enabled: user.tabs_enabled
       });
     } catch (err) {
       console.error("Update employee tabs error:", err.message);
