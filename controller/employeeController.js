@@ -81,74 +81,132 @@ const EmployeeController = {
   // GET /api/auth/employees
   async getAllEmployees(req, res) {
     try {
-      const users = await User.findAll({
-        include: [
-          {
-            model: JobGrade,
-            as: "gradeProfile",
-            attributes: ["id", "grade_code", "grade_name", "rank_level", "min_salary", "max_salary", "notice_period_days"],
-            required: false,
-          },
-          {
-            model: Designation,
-            as: "designationProfile",
-            attributes: ["id", "title", "code", "is_hod_role", "is_tl_role", "job_family"],
-            required: false,
-          },
-          {
-            model: Department,
-            as: "departmentProfile",
-            attributes: ["id", "dept_code", "dept_name"],
-            required: false,
-          }
-        ],
-        order: [["id", "ASC"]]
-      });
+      let users;
+      try {
+        users = await User.findAll({
+          include: [
+            {
+              model: JobGrade,
+              as: "gradeProfile",
+              attributes: ["id", "grade_code", "grade_name", "rank_level", "min_salary", "max_salary", "notice_period_days"],
+              required: false,
+            },
+            {
+              model: Designation,
+              as: "designationProfile",
+              attributes: ["id", "title", "code", "is_hod_role", "is_tl_role", "job_family"],
+              required: false,
+            },
+            {
+              model: Department,
+              as: "departmentProfile",
+              attributes: ["id", "dept_code", "dept_name", "hod_employee_id"],
+              required: false,
+            }
+          ],
+          order: [["id", "ASC"]]
+        });
+      } catch (queryErr) {
+        // Fallback query if recently added columns (e.g. is_tl_role) are not yet migrated on remote DB
+        console.warn("User.findAll with full associations fallback note:", queryErr.message);
+        try {
+          users = await User.findAll({
+            include: [
+              {
+                model: JobGrade,
+                as: "gradeProfile",
+                attributes: ["id", "grade_code", "grade_name", "rank_level", "min_salary", "max_salary", "notice_period_days"],
+                required: false,
+              },
+              {
+                model: Designation,
+                as: "designationProfile",
+                attributes: ["id", "title", "code", "is_hod_role", "job_family"],
+                required: false,
+              },
+              {
+                model: Department,
+                as: "departmentProfile",
+                attributes: ["id", "dept_code", "dept_name"],
+                required: false,
+              }
+            ],
+            order: [["id", "ASC"]]
+          });
+        } catch (fbErr) {
+          console.warn("User.findAll minimal fallback note:", fbErr.message);
+          users = await User.findAll({ order: [["id", "ASC"]] });
+        }
+      }
+
+      const toCleanStr = (val) => (val != null ? String(val).toLowerCase().trim() : "");
 
       const userByCode = {};
       const userByName = {};
-      users.forEach((u) => {
-        if (u.employee_id) userByCode[u.employee_id.toLowerCase().trim()] = u;
-        if (u.name) userByName[u.name.toLowerCase().trim()] = u;
+      (users || []).forEach((u) => {
+        const empCode = toCleanStr(u.employee_id);
+        const empName = toCleanStr(u.name);
+        if (empCode) userByCode[empCode] = u;
+        if (empName) userByName[empName] = u;
       });
 
-      const employees = users.map((user) => {
+      const employees = (users || []).map((user) => {
         let mgrId = user.reporting_manager_id || null;
         let mgrName = user.reporting_manager || null;
 
-        if (mgrId) {
-          const m = userByCode[mgrId.toLowerCase().trim()];
-          if (m) mgrName = m.name;
-        } else if (mgrName && mgrName !== "N/A" && mgrName !== "None") {
-          const m = userByName[mgrName.toLowerCase().trim()];
+        const cleanMgrId = toCleanStr(mgrId);
+        const cleanMgrName = toCleanStr(mgrName);
+
+        if (cleanMgrId && userByCode[cleanMgrId]) {
+          mgrName = userByCode[cleanMgrId].name;
+        } else if (cleanMgrName && cleanMgrName !== "n/a" && cleanMgrName !== "none") {
+          const m = userByName[cleanMgrName];
           if (m) mgrId = m.employee_id;
         }
 
         let hodId = user.hod_id || null;
         let hodName = user.hod_name || null;
 
-        if (hodId) {
-          const m = userByCode[hodId.toLowerCase().trim()];
-          if (m) hodName = m.name;
-        } else if (hodName && hodName !== "N/A" && hodName !== "None") {
-          const m = userByName[hodName.toLowerCase().trim()];
+        const cleanHodId = toCleanStr(hodId);
+        const cleanHodName = toCleanStr(hodName);
+
+        if (cleanHodId && userByCode[cleanHodId]) {
+          hodName = userByCode[cleanHodId].name;
+        } else if (cleanHodName && cleanHodName !== "n/a" && cleanHodName !== "none") {
+          const m = userByName[cleanHodName];
           if (m) hodId = m.employee_id;
         }
 
         if (!hodId && user.departmentProfile?.hod_employee_id) {
           hodId = user.departmentProfile.hod_employee_id;
-          hodName = user.departmentProfile.hod_name || userByCode[hodId.toLowerCase().trim()]?.name || "Department Head";
+          const cleanDeptHodId = toCleanStr(hodId);
+          hodName = user.departmentProfile.hod_name || (cleanDeptHodId && userByCode[cleanDeptHodId]?.name) || "Department Head";
         }
 
         let tlId = user.team_lead_id || null;
         let tlName = user.team_lead_name || null;
 
-        if (tlId) {
-          const m = userByCode[tlId.toLowerCase().trim()];
-          if (m) tlName = m.name;
-        } else if (tlName && tlName !== "N/A" && tlName !== "None") {
-          const m = userByName[tlName.toLowerCase().trim()];
+        const cleanTlId = toCleanStr(tlId);
+        const cleanTlName = toCleanStr(tlName);
+
+        if (cleanTlId && userByCode[cleanTlId]) {
+          tlName = userByCode[cleanTlId].name;
+        } else if (cleanTlName && cleanTlName !== "n/a" && cleanTlName !== "none") {
+          const m = userByName[cleanTlName];
           if (m) tlId = m.employee_id;
+        }
+
+        let parsedFacilities = null;
+        if (user.facilities) {
+          if (typeof user.facilities === "object") {
+            parsedFacilities = user.facilities;
+          } else if (typeof user.facilities === "string") {
+            try {
+              parsedFacilities = JSON.parse(user.facilities);
+            } catch {
+              parsedFacilities = null;
+            }
+          }
         }
 
         return {
@@ -159,8 +217,8 @@ const EmployeeController = {
           personal_email: user.personal_email || "",
           employee_id: user.employee_id,
           employee_code: user.employee_id,
-          job_role: (user.role && user.role.toLowerCase() === "employees") ? "employee" : user.role,
-          role: (user.role && user.role.toLowerCase() === "employees") ? "employee" : user.role,
+          job_role: (user.role && String(user.role).toLowerCase() === "employees") ? "employee" : user.role,
+          role: (user.role && String(user.role).toLowerCase() === "employees") ? "employee" : user.role,
           status: user.status || (user.is_active ? "Active" : "Inactive"),
           current_salary: user.current_salary,
           dept: user.dept,
@@ -217,15 +275,15 @@ const EmployeeController = {
           highest_qualification: resolveHighestQualification(user.highest_qualification, user.education),
           education: user.education,
           salary_structure: user.salary_structure,
-          facilities: user.facilities ? (typeof user.facilities === "string" ? JSON.parse(user.facilities) : user.facilities) : null,
+          facilities: parsedFacilities,
           esi_threshold: user.esi_threshold
         };
       });
 
       return res.json({ success: true, data: employees });
     } catch (err) {
-      console.error("Get all employees error:", err.message);
-      return res.status(500).json({ error: "Failed to fetch employees" });
+      console.error("Get all employees error:", err.message, err.stack);
+      return res.status(500).json({ success: false, error: err.message || "Failed to fetch employees" });
     }
   },
 
@@ -1325,7 +1383,7 @@ const EmployeeController = {
         tabsString = enabled_tabs;
       }
 
-      await user.update({ enabled_tabs: tabsString });
+      await user.update({ enabled_tabs: tabsString, tabs_enabled: false });
 
       try {
         const emp = await Employee.findOne({
@@ -1335,7 +1393,7 @@ const EmployeeController = {
           )
         });
         if (emp) {
-          await emp.update({ enabled_tabs: tabsString });
+          await emp.update({ enabled_tabs: tabsString, tabs_enabled: false });
         }
       } catch (err) {
         console.error("Failed to sync enabled_tabs to employees table:", err.message);
@@ -1344,7 +1402,8 @@ const EmployeeController = {
       return res.json({
         success: true,
         message: "Employee tabs updated successfully",
-        enabled_tabs: user.enabled_tabs
+        enabled_tabs: user.enabled_tabs,
+        tabs_enabled: user.tabs_enabled
       });
     } catch (err) {
       console.error("Update employee tabs error:", err.message);
